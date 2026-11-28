@@ -86,6 +86,7 @@ extension XCUIApplication {
             // Count via `springboard.icons`, which doesn't fail if the "Home screen icons" element is briefly missing.
             let remainingIcons = springboard.icons.matching(identifier: appName).count
 
+            let pressedIconIdentifier = icon.identifier
             #if os(visionOS)
             icon.press(forDuration: 1)
             #else
@@ -95,7 +96,9 @@ extension XCUIApplication {
             if XCUIApplication.visionOS2 {
                 // VisionOS 2.0 changed the behavior how apps are deleted, showing a delete button above the app icon.
                 // Every icon shows a delete button while editing the home screen, so only look at the one that was pressed.
-                let deleteButton = icon.buttons["Delete"]
+                // Edit mode also shows the edges of the neighboring pages, which shifts the icon indices.
+                // Look the pressed icon up by its unique identifier (the bundle identifier on visionOS) to tap the right delete button.
+                let deleteButton = homeScreenIcons[pressedIconIdentifier].buttons["Delete"]
                 XCTAssert(deleteButton.wait(for: \.isHittable, toEqual: true, timeout: 5.0))
                 Self.waitUntilSettled(deleteButton)
                 deleteButton.tap()
@@ -200,8 +203,9 @@ extension XCUIApplication {
         func visibleIcon() -> XCUIElement? {
             icons.matching(identifier: name).allElementsBoundByIndex.first { icon in
                 // Only query `isHittable` for icons within the screen bounds, since it can record a failure for off-screen elements.
+                // Require the whole icon to be on screen; icons of neighboring pages can peek in at the edges.
                 let frame = icon.frame
-                return !frame.isEmpty && springboard.frame.contains(CGPoint(x: frame.midX, y: frame.midY)) && icon.isHittable
+                return !frame.isEmpty && springboard.frame.contains(frame) && icon.isHittable
             }
         }
 
