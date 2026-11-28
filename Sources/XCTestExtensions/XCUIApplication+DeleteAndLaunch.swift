@@ -64,6 +64,10 @@ extension XCUIApplication {
         #else
         springboard.activate()
         #endif
+        #if os(iOS)
+        // The springboard can come up in another state, e.g., showing the app switcher; pressing home shows the first home screen page.
+        XCUIDevice.shared.press(.home)
+        #endif
         
         #if os(visionOS)
         // The visionOS 26 home screen no longer groups its icons in a "Home screen icons" element.
@@ -79,7 +83,8 @@ extension XCUIApplication {
 
         // There might be multiple apps installed with the same name (e.g., we use "TestApp" a lot), so delete all of them
         while missedDeletePrompts < 3, let icon = Self.findVisibleIcon(named: appName, in: homeScreenIcons, on: springboard) {
-            let remainingIcons = homeScreenIcons.matching(identifier: appName).count
+            // Count via `springboard.icons`, which doesn't fail if the "Home screen icons" element is briefly missing.
+            let remainingIcons = springboard.icons.matching(identifier: appName).count
 
             #if os(visionOS)
             icon.press(forDuration: 1)
@@ -92,6 +97,7 @@ extension XCUIApplication {
                 // Every icon shows a delete button while editing the home screen, so only look at the one that was pressed.
                 let deleteButton = icon.buttons["Delete"]
                 XCTAssert(deleteButton.wait(for: \.isHittable, toEqual: true, timeout: 5.0))
+                Self.waitUntilSettled(deleteButton)
                 deleteButton.tap()
             } else { // iPhone / iPad / visionOS 1
                 if !springboard.collectionViews.buttons["Remove App"].waitForExistence(timeout: 5) {
@@ -140,7 +146,7 @@ extension XCUIApplication {
 
             // Give the deleted icon time to disappear so that the next search doesn't find it again.
             let deadline = Date().addingTimeInterval(10.0)
-            while homeScreenIcons.matching(identifier: appName).count >= remainingIcons && Date() < deadline {
+            while springboard.icons.matching(identifier: appName).count >= remainingIcons && Date() < deadline {
                 usleep(250_000)
             }
         }
@@ -158,6 +164,11 @@ extension XCUIApplication {
         let notifications = visionOSNotifications
         guard notifications.staticTexts["Delete “\(appName)”?"].waitForExistence(timeout: 5.0) else {
             missedPrompts += 1
+            // A missed tap can open Notification Center, which stays open and blocks later attempts.
+            let closeNotificationCenter = notifications.buttons["xmark"]
+            if closeNotificationCenter.exists {
+                closeNotificationCenter.tap()
+            }
             if missedPrompts >= 3 {
                 XCTFail("The delete confirmation for \"\(appName)\" did not appear.")
             }
@@ -168,6 +179,20 @@ extension XCUIApplication {
         return true
     }
     #endif
+
+    /// Waits until an element stops moving, e.g., while the icons rearrange after a deletion.
+    private static func waitUntilSettled(_ element: XCUIElement, timeout: TimeInterval = 3.0) {
+        let deadline = Date().addingTimeInterval(timeout)
+        var lastFrame = element.frame
+        while Date() < deadline {
+            usleep(300_000)
+            let frame = element.frame
+            if frame == lastFrame {
+                return
+            }
+            lastFrame = frame
+        }
+    }
 
     /// Finds an icon with the given name that is currently on screen, paging through the home screen if needed.
     ///
