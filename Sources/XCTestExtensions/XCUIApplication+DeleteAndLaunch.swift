@@ -72,14 +72,14 @@ extension XCUIApplication {
         let homeScreenIcons = springboard.otherElements["Home screen icons"].icons
         #endif
 
+        // Wait for the home screen to show its icons before searching it.
+        _ = homeScreenIcons.firstMatch.waitForExistence(timeout: 10.0)
+
         var missedDeletePrompts = 0
 
         // There might be multiple apps installed with the same name (e.g., we use "TestApp" a lot), so delete all of them
-        while missedDeletePrompts < 3 && homeScreenIcons[appName].firstMatch.waitForExistence(timeout: 10.0) {
-            guard let icon = Self.findVisibleIcon(named: appName, in: homeScreenIcons, on: springboard) else {
-                XCTFail("Could not find a visible \"\(appName)\" icon on any home screen page.")
-                return
-            }
+        while missedDeletePrompts < 3, let icon = Self.findVisibleIcon(named: appName, in: homeScreenIcons, on: springboard) {
+            let remainingIcons = homeScreenIcons.matching(identifier: appName).count
 
             #if os(visionOS)
             icon.press(forDuration: 1)
@@ -137,12 +137,11 @@ extension XCUIApplication {
             if springboard.alerts[alertTitle].waitForExistence(timeout: 5.0) {
                 springboard.alerts[alertTitle].buttons["OK"].tap()
             }
-            
-            // Exit the while loop early without a `homeScreenIcons[appName].firstMatch.waitForExistence(timeout: 10.0)` call.
-            // If the app takes longer to be deleted, this will give it some more time.
-            // Only leads to a delay if we have to delete multiple apps with the same name; otherwise, it exits as soon as the app is removed or even immediately.
-            if homeScreenIcons[appName].waitForNonExistence(timeout: 10.0) {
-                break
+
+            // Give the deleted icon time to disappear so that the next search doesn't find it again.
+            let deadline = Date().addingTimeInterval(10.0)
+            while homeScreenIcons.matching(identifier: appName).count >= remainingIcons && Date() < deadline {
+                usleep(250_000)
             }
         }
     }
@@ -174,6 +173,7 @@ extension XCUIApplication {
     ///
     /// Several apps can share a name (most Spezi packages ship a "TestApp"), which can push an icon onto a later page.
     /// The home screen also remembers the last page shown, so the search starts from the first page when the page indicator is available.
+    /// Returns `nil` if there is no icon with the given name on any page.
     @available(macOS, unavailable)
     @available(watchOS, unavailable)
     private static func findVisibleIcon(named name: String, in icons: XCUIElementQuery, on springboard: XCUIApplication) -> XCUIElement? {
@@ -190,19 +190,26 @@ extension XCUIApplication {
         }
 
         #if os(iOS)
+        // The iOS home screen exposes the icons of all pages, so there is no need to page if none matches.
+        guard icons.matching(identifier: name).firstMatch.exists else {
+            return nil
+        }
+        #endif
+
         let pages = homeScreenPages(of: springboard)
         // Return to the first page; swiping right on the first page would open the Today view instead.
         for _ in 0..<max((pages?.current ?? 1) - 1, 0) {
-            springboard.swipeRight()
+            turnPage(of: springboard, forward: false)
         }
+        #if os(iOS)
         let maxSwipes = (pages?.total ?? 10) - 1
         #else
-        let maxSwipes = 1
+        let maxSwipes = (pages?.total ?? 1) - 1
         #endif
 
         for swipe in 0...maxSwipes {
             if swipe > 0 {
-                springboard.swipeLeft()
+                turnPage(of: springboard, forward: true)
             }
             // Give the page transition a moment to settle before checking the icons on the new page.
             // This polls instead of using an `XCTWaiter`, which can interrupt a running query and record a failure.
@@ -214,11 +221,42 @@ extension XCUIApplication {
                 usleep(200_000)
             } while Date() < deadline
         }
+        #if os(iOS)
+        XCTFail("Could not find a visible \"\(name)\" icon on any home screen page.")
+        #endif
         return nil
     }
 
-    #if os(iOS)
+    /// Shows the next (or previous) home screen page.
+    @available(macOS, unavailable)
+    @available(watchOS, unavailable)
+    private static func turnPage(of springboard: XCUIApplication, forward: Bool) {
+        let pageBefore = homeScreenPages(of: springboard)?.current
+        if forward {
+            springboard.swipeLeft()
+        } else {
+            springboard.swipeRight()
+        }
+        #if os(visionOS)
+        // Swipes on the launcher don't always turn the page on visionOS; if the page indicator didn't change, drag across the page instead.
+        guard let pageBefore else {
+            return
+        }
+        let deadline = Date().addingTimeInterval(1.0)
+        while homeScreenPages(of: springboard)?.current == pageBefore && Date() < deadline {
+            usleep(200_000)
+        }
+        if homeScreenPages(of: springboard)?.current == pageBefore {
+            let start = springboard.coordinate(withNormalizedOffset: CGVector(dx: forward ? 0.85 : 0.15, dy: 0.5))
+            let end = springboard.coordinate(withNormalizedOffset: CGVector(dx: forward ? 0.15 : 0.85, dy: 0.5))
+            start.press(forDuration: 0.1, thenDragTo: end)
+        }
+        #endif
+    }
+
     /// Reads the current page and the total number of pages from the home screen page indicator, e.g., "Page 2 of 3".
+    @available(macOS, unavailable)
+    @available(watchOS, unavailable)
     private static func homeScreenPages(of springboard: XCUIApplication) -> (current: Int, total: Int)? {
         let indicator = springboard.pageIndicators.firstMatch
         guard indicator.exists, let value = indicator.value as? String else {
@@ -230,5 +268,4 @@ extension XCUIApplication {
         }
         return (numbers[0], numbers[1])
     }
-    #endif
 }

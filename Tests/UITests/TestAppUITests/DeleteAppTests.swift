@@ -26,11 +26,13 @@ final class DeleteAppTests: XCTestCase {
         #endif
         
         let app = XCUIApplication()
-        app.delete(app: "TestApp")
-        // Make sure the app was actually removed, not just that the deletion was skipped.
-        let homeScreen = XCUIApplication(bundleIdentifier: XCUIApplication.homeScreenBundle)
-        XCTAssert(homeScreen.icons["TestApp"].waitForNonExistence(timeout: 5.0))
+        // Launch once so that a relaunch without a reinstall is distinguishable from a fresh install.
         app.launch()
+        XCTAssert(app.staticTexts["First launch"].waitForExistence(timeout: 5.0) || app.staticTexts["Relaunch"].exists)
+
+        app.deleteAndLaunch(withSpringboardAppName: "TestApp")
+        // The app only shows "First launch" if it was actually deleted and reinstalled.
+        XCTAssert(app.staticTexts["First launch"].waitForExistence(timeout: 5.0))
         
         XCTAssert(app.buttons["Text Entry"].waitForExistence(timeout: 5.0))
         app.buttons["Text Entry"].tap()
