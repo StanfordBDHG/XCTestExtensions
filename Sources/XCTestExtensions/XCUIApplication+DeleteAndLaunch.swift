@@ -199,7 +199,7 @@ extension XCUIApplication {
         let pages = homeScreenPages(of: springboard)
         // Return to the first page; swiping right on the first page would open the Today view instead.
         for _ in 0..<max((pages?.current ?? 1) - 1, 0) {
-            turnPage(of: springboard, forward: false)
+            turnPage(of: springboard, icons: icons, forward: false)
         }
         #if os(iOS)
         let maxSwipes = (pages?.total ?? 10) - 1
@@ -209,7 +209,7 @@ extension XCUIApplication {
 
         for swipe in 0...maxSwipes {
             if swipe > 0 {
-                turnPage(of: springboard, forward: true)
+                turnPage(of: springboard, icons: icons, forward: true)
             }
             // Give the page transition a moment to settle before checking the icons on the new page.
             // This polls instead of using an `XCTWaiter`, which can interrupt a running query and record a failure.
@@ -230,15 +230,21 @@ extension XCUIApplication {
     /// Shows the next (or previous) home screen page.
     @available(macOS, unavailable)
     @available(watchOS, unavailable)
-    private static func turnPage(of springboard: XCUIApplication, forward: Bool) {
+    private static func turnPage(of springboard: XCUIApplication, icons: XCUIElementQuery, forward: Bool) {
+        #if os(visionOS)
+        // Gestures on the launcher application itself fail on visionOS ("invalid scene ID"), so swipe on an icon of the current page.
+        let surface = icons.firstMatch
+        #else
+        let surface: XCUIElement = springboard
+        #endif
         let pageBefore = homeScreenPages(of: springboard)?.current
         if forward {
-            springboard.swipeLeft()
+            surface.swipeLeft()
         } else {
-            springboard.swipeRight()
+            surface.swipeRight()
         }
         #if os(visionOS)
-        // Swipes on the launcher don't always turn the page on visionOS; if the page indicator didn't change, drag across the page instead.
+        // If the page indicator didn't change, drag across the page instead.
         guard let pageBefore else {
             return
         }
@@ -247,9 +253,8 @@ extension XCUIApplication {
             usleep(200_000)
         }
         if homeScreenPages(of: springboard)?.current == pageBefore {
-            let start = springboard.coordinate(withNormalizedOffset: CGVector(dx: forward ? 0.85 : 0.15, dy: 0.5))
-            let end = springboard.coordinate(withNormalizedOffset: CGVector(dx: forward ? 0.15 : 0.85, dy: 0.5))
-            start.press(forDuration: 0.1, thenDragTo: end)
+            let start = surface.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: forward ? -600 : 600, dy: 0)))
         }
         #endif
     }
