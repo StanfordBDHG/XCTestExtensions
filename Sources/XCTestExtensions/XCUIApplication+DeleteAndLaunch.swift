@@ -158,17 +158,12 @@ extension XCUIApplication {
     #if os(visionOS)
     /// Confirms the deletion prompt on visionOS. Returns `false` if the prompt did not appear.
     ///
-    /// The icons rearrange after each deletion, so the tap on the delete button can land elsewhere (e.g., open Notification Center).
+    /// The icons rearrange after each deletion, so the tap on the delete button can miss.
     private static func confirmDeletionOnVisionOS(of appName: String, missedPrompts: inout Int) -> Bool {
         // alerts are running in their own process on visionOS (lol). Took me literally 3 hours.
         let notifications = visionOSNotifications
         guard notifications.staticTexts["Delete “\(appName)”?"].waitForExistence(timeout: 5.0) else {
             missedPrompts += 1
-            // A missed tap can open Notification Center, which stays open and blocks later attempts.
-            let closeNotificationCenter = notifications.buttons["xmark"]
-            if closeNotificationCenter.exists {
-                closeNotificationCenter.tap()
-            }
             if missedPrompts >= 3 {
                 XCTFail("The delete confirmation for \"\(appName)\" did not appear.")
             }
