@@ -149,7 +149,10 @@ extension XCUIApplication {
 
             // Give the deleted icon time to disappear so that the next search doesn't find it again.
             let deadline = Date().addingTimeInterval(10.0)
-            while springboard.icons.matching(identifier: appName).count >= remainingIcons && Date() < deadline {
+            while Date() < deadline {
+                if springboard.icons.matching(identifier: appName).count < remainingIcons {
+                    break
+                }
                 usleep(250_000)
             }
         }
@@ -220,16 +223,17 @@ extension XCUIApplication {
         }
         #endif
 
-        let pages = homeScreenPages(of: springboard)
+        // Without a page indicator, assume the first page, and on iOS page through up to 10 pages.
+        #if os(iOS)
+        let pages = homeScreenPages(of: springboard) ?? (current: 1, total: 10)
+        #else
+        let pages = homeScreenPages(of: springboard) ?? (current: 1, total: 1)
+        #endif
         // Return to the first page; swiping right on the first page would open the Today view instead.
-        for _ in 0..<max((pages?.current ?? 1) - 1, 0) {
+        for _ in 0..<max(pages.current - 1, 0) {
             turnPage(of: springboard, icons: icons, forward: false)
         }
-        #if os(iOS)
-        let maxSwipes = (pages?.total ?? 10) - 1
-        #else
-        let maxSwipes = (pages?.total ?? 1) - 1
-        #endif
+        let maxSwipes = pages.total - 1
 
         for swipe in 0...maxSwipes {
             if swipe > 0 {
@@ -273,7 +277,10 @@ extension XCUIApplication {
             return
         }
         let deadline = Date().addingTimeInterval(1.0)
-        while homeScreenPages(of: springboard)?.current == pageBefore && Date() < deadline {
+        while Date() < deadline {
+            if homeScreenPages(of: springboard)?.current != pageBefore {
+                break
+            }
             usleep(200_000)
         }
         if homeScreenPages(of: springboard)?.current == pageBefore {
