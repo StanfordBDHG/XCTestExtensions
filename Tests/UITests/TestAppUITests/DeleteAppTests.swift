@@ -26,7 +26,13 @@ final class DeleteAppTests: XCTestCase {
         #endif
         
         let app = XCUIApplication()
+        // Launch once so that a relaunch without a reinstall is distinguishable from a fresh install.
+        app.launch()
+        XCTAssert(app.staticTexts["First launch"].waitForExistence(timeout: 5.0) || app.staticTexts["Relaunch"].exists)
+
         app.deleteAndLaunch(withSpringboardAppName: "TestApp")
+        // The app only shows "First launch" if it was actually deleted and reinstalled.
+        XCTAssert(app.staticTexts["First launch"].waitForExistence(timeout: 5.0))
         
         XCTAssert(app.buttons["Text Entry"].waitForExistence(timeout: 5.0))
         app.buttons["Text Entry"].tap()
@@ -52,8 +58,15 @@ final class DeleteAppTests: XCTestCase {
         
         if app.staticTexts["Has access"].waitForNonExistence(timeout: 2) {
             // if the view isn't telling us that it has access, it's currently requesting access
-            app.tables.staticTexts["Turn On All"].tap()
-            app.buttons["UIA.Health.Allow.Button"].tap()
+            // iOS 27 replaced the "Turn On All" table cell with a "Select All" cell, so match either one.
+            let selectAll = app.descendants(matching: .any).matching(
+                NSPredicate(format: "identifier == 'UIA.Health.AuthSheet.AllCategoryButton' OR label == 'Turn On All'")
+            ).firstMatch
+            XCTAssert(selectAll.waitForExistence(timeout: 5.0))
+            selectAll.tap()
+            let allowButton = app.buttons["UIA.Health.Allow.Button"]
+            XCTAssert(allowButton.wait(for: \.isEnabled, toEqual: true, timeout: 5.0))
+            allowButton.tap()
         }
         
         XCTAssert(app.staticTexts["Did add sample!"].waitForExistence(timeout: 5))
